@@ -7,12 +7,9 @@ const Preloader = (() => {
 
   function init() {
     const stages = [
-      { target: 15, delay: 200 },
-      { target: 35, delay: 500 },
-      { target: 60, delay: 800 },
-      { target: 80, delay: 1100 },
-      { target: 95, delay: 1400 },
-      { target: 100, delay: 1700 },
+      { target: 35, delay: 40 },
+      { target: 70, delay: 120 },
+      { target: 92, delay: 220 },
     ];
 
     stages.forEach(({ target, delay }) => {
@@ -33,9 +30,17 @@ const Preloader = (() => {
       }
 
       if (progress >= 100) {
-        setTimeout(hide, 500);
+        hide();
       }
     });
+  }
+
+  function complete() {
+    targetProgress = 100;
+    progress = 100;
+    if (bar) bar.style.width = '100%';
+    if (percentage) percentage.textContent = '100%';
+    setTimeout(hide, 120);
   }
 
   function hide() {
@@ -47,5 +52,5 @@ const Preloader = (() => {
     }
   }
 
-  return { init };
+  return { init, complete };
 })();

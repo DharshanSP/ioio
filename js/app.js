@@ -2,6 +2,7 @@
   Preloader.init();
 
   await Scene.init();
+  Preloader.complete();
 
   document.body.style.height = `${window.innerHeight * 4}px`;
 
@@ -13,7 +14,7 @@
 
   window.addEventListener('resize', () => {
     document.body.style.height = `${window.innerHeight * 4}px`;
-    if (window.ScrollTrigger) ScrollTrigger.refresh();
+    if (window.ScrollTrigger) requestAnimationFrame(() => ScrollTrigger.refresh());
   });
 
   console.log('Inverted Sky Ascent initialized');

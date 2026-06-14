@@ -11,7 +11,7 @@ const Scene = (() => {
   const CONFIG = {
     pathHeight: 3200,
     pathWidth: 760,
-    pointCount: 220,
+    pointCount: 120,
   };
 
   const colors = {
@@ -41,7 +41,7 @@ const Scene = (() => {
       autoDensity: true,
     });
 
-    app.ticker.maxFPS = 45;
+    app.ticker.maxFPS = 36;
     document.getElementById('canvas-container').appendChild(app.view);
 
     world = new PIXI.Container();
@@ -59,7 +59,6 @@ const Scene = (() => {
     drawClouds();
     generatePOIs();
     createPlane();
-    cacheStaticLayers();
     updateCamera(0, 1);
 
     window.addEventListener('resize', onResize);
@@ -96,7 +95,7 @@ const Scene = (() => {
   function drawSkySignals() {
     const graphics = new PIXI.Graphics();
 
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 12; i++) {
       const t = seededRandom(i + 11);
       const point = getPointOnPath(t);
       const x = point.x + (seededRandom(i + 23) - 0.5) * CONFIG.pathWidth;
@@ -120,7 +119,7 @@ const Scene = (() => {
     const route = new PIXI.Graphics();
     const dash = new PIXI.Graphics();
 
-    drawPolyline(glow, pathPoints, 42, colors.teal, 0.13);
+    drawPolyline(glow, pathPoints, 34, colors.teal, 0.11);
     drawPolyline(route, pathPoints, 5, colors.gold, 0.75);
 
     dash.lineStyle(2, colors.white, 0.34);
@@ -141,7 +140,7 @@ const Scene = (() => {
   }
 
   function drawClouds() {
-    for (let i = 0; i < 34; i++) {
+    for (let i = 0; i < 18; i++) {
       const cloud = createCloud(0.55 + seededRandom(i + 3) * 1.1, i);
       const t = seededRandom(i + 50);
       const path = getPointOnPath(t);
@@ -251,12 +250,6 @@ const Scene = (() => {
     contrail.lineStyle(1, colors.teal, 0.24);
     contrail.moveTo(0, 28);
     contrail.lineTo(0, 150);
-  }
-
-  function cacheStaticLayers() {
-    skyLayer.cacheAsBitmap = true;
-    routeLayer.cacheAsBitmap = true;
-    cloudLayer.cacheAsBitmap = true;
   }
 
   function updateCamera(progress, zoom = 1) {
