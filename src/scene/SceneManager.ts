@@ -12,6 +12,9 @@ const CONFIG = {
   speedLineCount: 30,
   trailParticleCount: 25,
   fogBankCount: 14,
+  sunRayCount: 10,
+  birdCount: 16,
+  pulseCount: 4,
 };
 
 const C = {
@@ -67,6 +70,27 @@ interface FogBank {
   altitudeRange: { start: number; end: number };
 }
 
+interface BirdData {
+  g: PIXI.Graphics;
+  baseX: number;
+  baseY: number;
+  speed: number;
+  dir: number;
+  wingPhase: number;
+  progressStart: number;
+  progressEnd: number;
+}
+
+interface RadarPulse {
+  g: PIXI.Graphics;
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  active: boolean;
+  timer: number;
+}
+
 interface ShootingStar {
   active: boolean;
   x: number;
@@ -91,10 +115,10 @@ export class SceneManager {
   private particleLayer!: PIXI.Container;
   private poiLayer!: PIXI.Container;
   private plane!: PIXI.Container;
-  private planeLayer!: PIXI.Container;
   private contrail!: PIXI.Graphics;
-  private transitionFogLayer!: PIXI.Container;
-  private sceneLayers: PIXI.Container[] = [];
+  private lightLayer!: PIXI.Container;
+  private birdLayer!: PIXI.Container;
+  private sunContainer!: PIXI.Container;
   private pathPoints: PathPoint[] = [];
   private pois: PIXI.Container[] = [];
   private stars: Star[] = [];
@@ -103,6 +127,8 @@ export class SceneManager {
   private speedLines: PIXI.Graphics[] = [];
   private trailParticles: TrailParticle[] = [];
   private fogBanks: FogBank[] = [];
+  private birds: BirdData[] = [];
+  private radarPulses: RadarPulse[] = [];
   private shootingStar: ShootingStar;
   private screenW = window.innerWidth;
   private screenH = window.innerHeight;
@@ -140,14 +166,13 @@ export class SceneManager {
     this.skyLayer = new PIXI.Container();
     this.routeLayer = new PIXI.Container();
     this.cloudLayer = new PIXI.Container();
+    this.lightLayer = new PIXI.Container();
+    this.birdLayer = new PIXI.Container();
     this.speedLineLayer = new PIXI.Container();
     this.particleLayer = new PIXI.Container();
     this.poiLayer = new PIXI.Container();
-    this.planeLayer = new PIXI.Container();
-    this.transitionFogLayer = new PIXI.Container();
 
-    this.world.addChild(this.starLayer, this.fogLayer, this.skyLayer, this.routeLayer, this.cloudLayer, this.speedLineLayer, this.particleLayer, this.poiLayer, this.planeLayer, this.transitionFogLayer);
-    this.sceneLayers = [this.starLayer, this.fogLayer, this.skyLayer, this.routeLayer, this.cloudLayer, this.speedLineLayer, this.particleLayer, this.poiLayer];
+    this.world.addChild(this.starLayer, this.fogLayer, this.skyLayer, this.routeLayer, this.cloudLayer, this.lightLayer, this.birdLayer, this.speedLineLayer, this.particleLayer, this.poiLayer);
     this.app.stage.addChild(this.world);
 
     this.generateFlightPath();
@@ -157,9 +182,11 @@ export class SceneManager {
     this.drawAirCurrents();
     this.drawClouds();
     this.drawFogBanks();
-    this.drawTransitionFog();
+    this.drawSun();
+    this.drawBirds();
     this.createSpeedLines();
     this.generatePOIs();
+    this.initRadarPulses();
     this.createPlane();
     this.createTrailParticles();
     this.particleLayer.addChild(this.shootingStar.g);
@@ -349,44 +376,94 @@ export class SceneManager {
     }
   }
 
-  /* ─── Transition fog (dense mist at section boundaries) ─── */
-  private drawTransitionFog() {
-    const boundaries = [0.25, 0.5, 0.75];
-    for (let bi = 0; bi < boundaries.length; bi++) {
-      const ctr = boundaries[bi];
-      // Each transition zone gets 2 overlapping fog banks for density
-      for (let j = 0; j < 2; j++) {
+  /* ─── Sun with rays ─── */
+  private drawSun() {
+    this.sunContainer = new PIXI.Container();
+    const pt = this.getPointOnPath(0.92);
+    this.sunContainer.position.set(pt.x + 280, pt.y - 420);
+    // Outer glow
+    const glow = new PIXI.Graphics();
+    glow.beginFill(C.gold, 1);
+    glow.drawCircle(0, 0, 90);
+    glow.endFill();
+    glow.filters = [new BlurFilter(50)];
+    // Core
+    const core = new PIXI.Graphics();
+    core.beginFill(C.white, 1);
+    core.drawCircle(0, 0, 22);
+    core.endFill();
+    core.filters = [new BlurFilter(6)];
+    // Rays
+    for (let i = 0; i < CONFIG.sunRayCount; i++) {
+      const angle = (i / CONFIG.sunRayCount) * Math.PI * 2;
+      const spread = 0.25;
+      const rayLen = 260 + (i % 3) * 80;
+      const ray = new PIXI.Graphics();
+      ray.beginFill(C.gold, 0.07);
+      ray.moveTo(0, 0);
+      ray.lineTo(Math.cos(angle - spread) * rayLen, Math.sin(angle - spread) * rayLen);
+      ray.lineTo(Math.cos(angle + spread) * rayLen, Math.sin(angle + spread) * rayLen);
+      ray.closePath();
+      ray.endFill();
+      this.sunContainer.addChild(ray);
+    }
+    this.sunContainer.addChild(glow, core);
+    this.sunContainer.alpha = 0;
+    this.lightLayer.addChild(this.sunContainer);
+  }
+
+  /* ─── Birds ─── */
+  private drawBirds() {
+    const flocks = [
+      { yOff: -100, dir: 1, start: 0.15, end: 0.4, count: 5 },
+      { yOff: -220, dir: -1, start: 0.35, end: 0.65, count: 6 },
+      { yOff: -60, dir: 1, start: 0.55, end: 0.8, count: 5 },
+    ];
+    for (const flock of flocks) {
+      const pt = this.getPointOnPath(flock.start);
+      for (let i = 0; i < flock.count; i++) {
         const g = new PIXI.Graphics();
-        const w = 1400 + Math.random() * 800;
-        const h = 500 + Math.random() * 400;
-        g.beginFill(C.white, 1);
-        g.drawEllipse(0, 0, w / 2, h / 2);
-        g.endFill();
-        // Very heavy blur for dense mist
-        const blur = new BlurFilter(28 + Math.random() * 20);
-        g.filters = [blur];
-        if (j === 1) g.tint = C.teal;
-        const container = new PIXI.Container();
-        container.addChild(g);
-        // Position at the section boundary altitude
-        const pt = this.getPointOnPath(ctr);
-        const spread = 300 + Math.random() * 500;
-        container.position.set(pt.x + (Math.random() - 0.5) * spread, pt.y + (Math.random() - 0.5) * 200);
-        container.alpha = 0;
-        container.scale.set(1 + Math.random() * 0.5);
-        (container as any)._boundaryIdx = bi;
-        this.transitionFogLayer.addChild(container);
+        const scale = 0.4 + this.seededRandom(i * 151 + 113) * 0.4;
+        g.lineStyle(1.5 * scale, C.white, 0.55);
+        g.moveTo(-7 * scale, 3 * scale);
+        g.lineTo(0, -4 * scale);
+        g.lineTo(7 * scale, 3 * scale);
+        const x = -300 + i * 80 + this.seededRandom(i * 157 + 127) * 40;
+        const y = flock.yOff + (this.seededRandom(i * 163 + 131) - 0.5) * 50;
+        g.position.set(x, y);
+        g.alpha = 0;
+        this.birdLayer.addChild(g);
+        this.birds.push({
+          g,
+          baseX: x,
+          baseY: y,
+          speed: 0.8 + this.seededRandom(i * 167 + 137) * 0.6,
+          dir: flock.dir,
+          wingPhase: this.seededRandom(i * 173 + 139) * Math.PI * 2,
+          progressStart: flock.start,
+          progressEnd: flock.end,
+        });
       }
+    }
+  }
+
+  /* ─── Radar pulses ─── */
+  private initRadarPulses() {
+    for (let i = 0; i < CONFIG.pulseCount; i++) {
+      const g = new PIXI.Graphics();
+      g.alpha = 0;
+      this.poiLayer.addChild(g);
+      this.radarPulses.push({ g, x: 0, y: 0, radius: 0, life: 0, active: false, timer: 2 + i * 1.5 });
     }
   }
 
   /* ─── POIs ─── */
   private generatePOIs() {
     const data = [
-      { t: 0.18, title: "Cloud Gate", description: "First upward checkpoint" },
-      { t: 0.43, title: "Signal Drift", description: "Mid-air orientation point" },
-      { t: 0.68, title: "Thin Air", description: "High-altitude turn" },
-      { t: 0.9, title: "Apex Beacon", description: "Final sky marker" },
+      { t: 0.18, title: "FusionX", description: "Serverless Multimodal AI Assistant" },
+      { t: 0.43, title: "AI Cloud Sentinel", description: "Intelligent AIOps Monitoring" },
+      { t: 0.68, title: "ChatSphere", description: "Real-Time Communication Platform" },
+      { t: 0.9, title: "NeuroAdapt", description: "AI-Integrated Learning App" },
     ];
     data.forEach((item, i) => {
       const pt = this.getPointOnPath(item.t);
@@ -413,7 +490,7 @@ export class SceneManager {
     body.beginFill(C.teal, 0.96).drawPolygon([-12, -3, -72, 20, -17, 15]).drawPolygon([12, -3, 72, 20, 17, 15]).endFill();
     body.beginFill(C.gold, 0.96).drawPolygon([-8, 15, -34, 38, -4, 26]).drawPolygon([8, 15, 34, 38, 4, 26]).endFill();
     this.plane.addChild(this.contrail, body);
-    this.planeLayer.addChild(this.plane);
+    this.poiLayer.addChild(this.plane);
   }
 
   private updatePlane(progress: number) {
@@ -512,6 +589,14 @@ export class SceneManager {
         poi.scale.set(1 + Math.sin(time * 2.5 + ud.pulsePhase) * 0.16);
       }
 
+      // Sun rotation + altitude fade
+      if (this.sunContainer) {
+        this.sunContainer.rotation = time * 0.04;
+        const sunFade = Math.max(0, Math.min(1, (progress - 0.45) / 0.25));
+        this.sunContainer.alpha = this.sunContainer.alpha * 0.93 + (sunFade * 0.35) * 0.07;
+        this.sunContainer.scale.set(1 + Math.sin(time * 0.3) * 0.04);
+      }
+
       // Contrail shimmer
       this.contrail.alpha = 0.42 + Math.sin(time * 7 + progress * 10) * 0.16;
 
@@ -545,6 +630,22 @@ export class SceneManager {
         } else {
           g.clear(); g.alpha = 0;
         }
+      }
+
+      // Birds fly
+      for (const b of this.birds) {
+        const inRange = progress >= b.progressStart && progress <= b.progressEnd;
+        const distToEdge = inRange
+          ? Math.min(progress - b.progressStart, b.progressEnd - progress) / 0.04
+          : 0;
+        const fade = Math.min(1, distToEdge);
+        b.g.alpha = b.g.alpha * 0.92 + (fade * 0.55) * 0.08;
+        // Fly horizontally
+        const dx = time * b.speed * b.dir * 60;
+        b.g.position.x = b.baseX + dx;
+        // Wing flap
+        const flap = 0.7 + Math.sin(time * 5 + b.wingPhase) * 0.3;
+        b.g.scale.y = flap;
       }
 
       // Trail particles
@@ -603,32 +704,30 @@ export class SceneManager {
         }
       }
 
-      // Transition fog at section boundaries
-      const boundaries = [0.25, 0.5, 0.75];
-      const halfW = 0.07;
-      let transitionFactor = 0;
-      let activeBoundary = -1;
-      for (let bi = 0; bi < boundaries.length; bi++) {
-        const dist = Math.abs(progress - boundaries[bi]);
-        if (dist < halfW) {
-          const f = 1 - dist / halfW;
-          if (f > transitionFactor) { transitionFactor = f; activeBoundary = bi; }
+      // Radar pulses from POIs
+      for (let pi = 0; pi < this.radarPulses.length; pi++) {
+        const rp = this.radarPulses[pi];
+        rp.timer -= 0.016;
+        if (!rp.active && rp.timer <= 0 && pi < this.pois.length) {
+          rp.active = true;
+          rp.life = 0;
+          rp.radius = 0;
+          rp.x = this.pois[pi].position.x;
+          rp.y = this.pois[pi].position.y;
         }
-      }
-      const tf = transitionFactor; // 0–1
-      // Fade scene layers (everything except plane + transition fog)
-      for (const layer of this.sceneLayers)
-        layer.alpha = 1 - tf;
-      // Show transition fog
-      const fogChildren = this.transitionFogLayer.children;
-      for (let i = 0; i < fogChildren.length; i++) {
-        const child = fogChildren[i];
-        const bi = (child as any)._boundaryIdx ?? -1;
-        if (bi === activeBoundary) {
-          child.alpha = child.alpha * 0.9 + (tf * 0.6) * 0.1;
-          child.scale.set(1 + tf * 0.3 + Math.sin(time * 0.5 + bi) * 0.05);
-        } else {
-          child.alpha *= 0.92;
+        if (rp.active) {
+          rp.life += 0.016;
+          rp.radius += 1.8;
+          const p = rp.life / 1.8;
+          if (p >= 1) { rp.active = false; rp.timer = 3 + Math.random() * 4; rp.g.clear(); rp.g.alpha = 0; }
+          else {
+            rp.g.clear();
+            rp.g.lineStyle(1.5, C.teal, (1 - p) * 0.5);
+            rp.g.drawCircle(rp.x, rp.y, rp.radius);
+            rp.g.lineStyle(0.5, C.white, (1 - p) * 0.2);
+            rp.g.drawCircle(rp.x, rp.y, rp.radius + 6);
+            rp.g.alpha = 1 - p;
+          }
         }
       }
 

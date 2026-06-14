@@ -189,8 +189,154 @@ body {
   }
 }
 
+/* ─── Project grid ─── */
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.project-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(73, 197, 182, 0.15);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  transition: border-color 0.3s ease, background 0.3s ease, transform 0.3s ease;
+  backdrop-filter: blur(4px);
+}
+
+.project-card:hover {
+  border-color: rgba(73, 197, 182, 0.45);
+  background: rgba(255, 255, 255, 0.07);
+  transform: translateY(-2px);
+}
+
+.project-card h3 {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #49c5b6;
+  margin-bottom: 0.2rem;
+}
+
+.project-tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  color: rgba(236, 208, 111, 0.8);
+  letter-spacing: 0.05em;
+  margin-bottom: 0.4rem;
+}
+
+.project-card p {
+  font-size: 0.78rem !important;
+  color: rgba(255, 255, 255, 0.6) !important;
+  line-height: 1.5 !important;
+}
+
+/* ─── Skills ─── */
+.skills-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.skill-category h4 {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #ecd06f;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 0.4rem;
+}
+
+.skill-tags {
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.65);
+  line-height: 1.7;
+}
+
+.skill-tags::before {
+  content: "";
+  display: inline;
+}
+
+/* ─── Contact ─── */
+.contact-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-top: 1rem;
+}
+
+.contact-link {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: color 0.3s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.contact-link:hover {
+  color: #49c5b6;
+}
+
+.resume-download {
+  display: inline-block;
+  margin-top: 0.3rem;
+  padding: 0.4rem 1rem;
+  border: 1px solid rgba(73, 197, 182, 0.4);
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #49c5b6;
+  transition: background 0.3s ease, border-color 0.3s ease;
+  width: fit-content;
+}
+
+.resume-download:hover {
+  background: rgba(73, 197, 182, 0.12);
+  border-color: #49c5b6;
+}
+
+.social-links {
+  display: flex;
+  gap: 1.25rem;
+  margin-top: 1rem;
+}
+
+.social-links a {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  text-decoration: none;
+  text-transform: uppercase;
+  transition: color 0.3s ease;
+}
+
+.social-links a:hover {
+  color: #49c5b6;
+}
+
+/* ─── Responsive ─── */
 @media (max-width: 640px) {
   .cursor-ring {
     display: none !important;
+  }
+
+  .project-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .skills-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .skills-grid {
+    grid-template-columns: 1fr;
   }
 }

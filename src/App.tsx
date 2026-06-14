@@ -318,7 +318,7 @@ function App() {
       <div id="preloader" className={preloaded ? "hidden" : ""}>
         <div className="text-center">
           <p style={{ fontFamily: "var(--font-display)", fontSize: "clamp(1.5rem,4vw,3rem)", color: "var(--color-teal)", marginBottom: "2rem", letterSpacing: "0.1em" }}>
-            Flight Check
+            Loading Portfolio
           </p>
           <div style={{ width: 200, height: 2, background: "rgba(255,255,255,0.1)", margin: "0 auto", overflow: "hidden" }}>
             <div style={{ width: "100%", height: "100%", background: "linear-gradient(90deg,#49c5b6,#ecd06f)" }} />
@@ -340,17 +340,17 @@ function App() {
         <div style={{ pointerEvents: "auto", height: "100%" }}>
           <header style={{ position: "absolute", top: 0, left: 0, width: "100%", padding: "2rem 4rem", display: "flex", justifyContent: "space-between", alignItems: "center", opacity: 0.7 + progress * 0.3 }}>
             <span style={{ fontSize: "1rem", fontWeight: 700, letterSpacing: "0.2em", color: "#ecd06f", textShadow: "0 2px 16px rgba(0,0,0,0.35)" }}>
-              SKY ASCENT
+              DHARSHAN S P
             </span>
             <nav style={{ display: "flex", gap: "2rem" }}>
-              {SECTIONS.map((name, i) => (
+              {(["hero", "skills", "projects", "contact"] as const).map((label, i) => (
                 <a
-                  key={name}
+                  key={label}
                   href="#"
                   style={{ color: i === sectionIndex ? "#49c5b6" : "#f0f0f0", opacity: i === sectionIndex ? 1 : 0.7, textDecoration: "none", fontSize: "0.8rem", letterSpacing: "0.1em", textTransform: "uppercase", transition: "opacity 0.3s ease, color 0.3s ease" }}
                   onClick={(e) => { e.preventDefault(); scrollToSection(i); }}
                 >
-                  {name}
+                  {label}
                 </a>
               ))}
             </nav>
@@ -361,7 +361,7 @@ function App() {
             style={{ position: "absolute", bottom: "4rem", left: "50%", transform: "translateX(-50%)", display: "flex", flexDirection: "column", alignItems: "center", gap: "0.5rem", opacity: progress < 0.01 ? 1 : 0, transition: "opacity 0.5s ease" }}
           >
             <span style={{ fontSize: "0.7rem", letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(255,255,255,0.5)" }}>
-              Start at the bottom. Scroll up.
+              Scroll up to explore
             </span>
             <div style={{ width: 20, height: 20, borderRight: "2px solid #49c5b6", borderBottom: "2px solid #49c5b6", transform: "rotate(225deg)" }} />
           </div>
@@ -384,16 +384,89 @@ function App() {
             <section key={name} className="scroll-section">
               <div ref={(el) => setContentRef(name, el)} className={`section-content ${isVisible ? "visible" : ""}`}>
                 {name === "board" && (
-                  <><p className="eyebrow">Apex signal</p><h2><ScrambleHeading text="Break the ceiling" active={isVisible} /></h2><p>The plane reaches the upper layer as the interface completes its inverted climb.</p></>
+                  <>
+                    <p className="eyebrow">Get in Touch</p>
+                    <h2><ScrambleHeading text={"Let's Connect"} active={isVisible} /></h2>
+                    <p>Dayananda Sagar University · B.Tech CSE · 2023–2027</p>
+                    <div className="contact-links">
+                      <a href="mailto:eng23cs0061@dsu.edu.in" className="contact-link">eng23cs0061@dsu.edu.in</a>
+                      <a href="tel:+9199752885826" className="contact-link">+91 9972885826</a>
+                      <a href="/resume1.pdf" download className="contact-link resume-download">Download Resume</a>
+                    </div>
+                    <div className="social-links">
+                      <a href="https://github.com/DharshanSP" target="_blank" rel="noopener noreferrer">GitHub</a>
+                      <a href="#" target="_blank" rel="noopener noreferrer">Portfolio</a>
+                      <a href="https://linkedin.com/in/dharshan-sp" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+                    </div>
+                  </>
                 )}
                 {name === "discover" && (
-                  <><p className="eyebrow">Altitude 02</p><h2><ScrambleHeading text="Drift through signal clouds" active={isVisible} /></h2><p>Checkpoints hover in the route as the plane cuts upward through the soft air lanes.</p></>
+                  <>
+                    <p className="eyebrow">Featured Work</p>
+                    <h2><ScrambleHeading text="Core Projects" active={isVisible} /></h2>
+                    <div className="project-grid">
+                      <div className="project-card">
+                        <h3>FusionX</h3>
+                        <span className="project-tag">AWS · React · Serverless</span>
+                        <p>Serverless multimodal AI assistant using AWS Bedrock, Lambda, S3, Rekognition. Ingests PDFs, images, text through secure S3 workflows with Nova Lite for parsing.</p>
+                      </div>
+                      <div className="project-card">
+                        <h3>AI Cloud Sentinel</h3>
+                        <span className="project-tag">Python · Isolation Forest · Gemini</span>
+                        <p>Intelligent AIOps monitoring with real-time WebSocket streaming, Isolation Forest anomaly detection, and Gemini-powered root-cause analysis with remediation playbooks.</p>
+                      </div>
+                      <div className="project-card">
+                        <h3>ChatSphere</h3>
+                        <span className="project-tag">Socket.io · React · MongoDB · Express</span>
+                        <p>High-concurrency real-time chat with room segmentation, private routing, typing indicators, and dark/light mode. Backed by MongoDB persistence.</p>
+                      </div>
+                      <div className="project-card">
+                        <h3>NeuroAdapt</h3>
+                        <span className="project-tag">Next.js · Gemini · MySQL · Speech</span>
+                        <p>AI-integrated learning app with speech recognition, adaptive tutoring via Gemini API, and secure RESTful backend with normalized MySQL schema.</p>
+                      </div>
+                    </div>
+                  </>
                 )}
                 {name === "explore" && (
-                  <><p className="eyebrow">Altitude 01</p><h2><ScrambleHeading text="Climb against the page" active={isVisible} /></h2><p>The website scroll direction is flipped: moving upward advances the story.</p></>
+                  <>
+                    <p className="eyebrow">Technical Arsenal</p>
+                    <h2><ScrambleHeading text="Skills &amp; Technologies" active={isVisible} /></h2>
+                    <div className="skills-grid">
+                      <div className="skill-category">
+                        <h4>Languages</h4>
+                        <div className="skill-tags">Python Java JavaScript TypeScript SQL C HTML/CSS</div>
+                      </div>
+                      <div className="skill-category">
+                        <h4>Cloud & DevOps</h4>
+                        <div className="skill-tags">AWS Lambda AWS Bedrock API Gateway S3 Rekognition Serverless Git GitHub Linux</div>
+                      </div>
+                      <div className="skill-category">
+                        <h4>Web Development</h4>
+                        <div className="skill-tags">React Next.js Node.js Express.js Django DRF TailwindCSS Bootstrap</div>
+                      </div>
+                      <div className="skill-category">
+                        <h4>Databases</h4>
+                        <div className="skill-tags">MongoDB MySQL SQLite DynamoDB</div>
+                      </div>
+                      <div className="skill-category">
+                        <h4>ML & AI</h4>
+                        <div className="skill-tags">Isolation Forest YOLO OpenCV Scikit-learn Pandas NumPy</div>
+                      </div>
+                      <div className="skill-category">
+                        <h4>Core</h4>
+                        <div className="skill-tags">DSA REST APIs WebSockets OOP</div>
+                      </div>
+                    </div>
+                  </>
                 )}
                 {name === "intro" && (
-                  <><p className="eyebrow">Runway start</p><h1><ScrambleHeading text="Pull the sky upward" active={isVisible} /></h1><p>A plane launches from below the viewport. Scroll upward to make the whole site climb.</p></>
+                  <>
+                    <p className="eyebrow">Welcome</p>
+                    <h1><ScrambleHeading text="Dharshan S P" active={isVisible} /></h1>
+                    <p>Full-Stack Developer · AI & Cloud · Computer Science</p>
+                    <p style={{ fontSize: "0.9rem", color: "rgba(255,255,255,0.55)", marginTop: "0.5rem" }}>Scroll up to explore my work</p>
+                  </>
                 )}
               </div>
             </section>
