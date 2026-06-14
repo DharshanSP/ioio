@@ -16,10 +16,10 @@ function lerpColor(a: number[], b: number[], t: number): string {
 }
 
 const BG_STOPS = [
-  [0.10, 0.06, 0.12],  // intro  - deep night
-  [0.12, 0.30, 0.60],  // explore - blue
-  [0.35, 0.72, 0.84],  // discover - sky
-  [0.90, 0.78, 0.50],  // board - gold
+  [0.10, 0.06, 0.12],
+  [0.12, 0.30, 0.60],
+  [0.35, 0.72, 0.84],
+  [0.90, 0.78, 0.50],
 ];
 
 function getBgGradient(progress: number) {
@@ -30,8 +30,139 @@ function getBgGradient(progress: number) {
   return `radial-gradient(circle at 50% 14%, rgba(236,208,111,${0.08 + progress * 0.2}), transparent 18rem), linear-gradient(180deg, ${top} 0%, #1c6fa8 42%, #07121f 100%)`;
 }
 
+function scrollToSection(i: number) {
+  const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+  window.scrollTo({ top: (1 - i / (SECTIONS.length - 1)) * maxScroll, behavior: "smooth" });
+}
+
+/* ─── Scramble text ─── */
+const chars = "!<>-_\\/[]{}—=+*^?#________";
+function scrambleText(text: string, progress: number, final: boolean) {
+  if (final) return text;
+  const len = text.length;
+  const reveal = Math.floor(progress * len);
+  return text
+    .split("")
+    .map((ch, i) => (i < reveal ? ch : chars[Math.floor(Math.random() * chars.length)]))
+    .join("");
+}
+
+function ScrambleHeading({ text, active }: { text: string; active: boolean }) {
+  const [display, setDisplay] = useState(text);
+  const frameRef = useRef(0);
+  const startRef = useRef(0);
+
+  useEffect(() => {
+    if (!active) return;
+    startRef.current = performance.now();
+    const dur = 800;
+    let running = true;
+
+    function tick() {
+      const elapsed = performance.now() - startRef.current;
+      const p = Math.min(1, elapsed / dur);
+      setDisplay(scrambleText(text, p, p >= 1));
+      if (p < 1) frameRef.current = requestAnimationFrame(tick);
+    }
+    frameRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameRef.current);
+  }, [active, text]);
+
+  if (!active) return <>{text}</>;
+  return <>{display}</>;
+}
+
+/* ─── Cursor ring ─── */
+function CursorRing() {
+  const ringRef = useRef<HTMLDivElement>(null);
+  const pos = useRef({ x: -100, y: -100 });
+  const target = useRef({ x: -100, y: -100 });
+
+  useEffect(() => {
+    const el = ringRef.current;
+    if (!el) return;
+
+    function onMouse(e: MouseEvent) {
+      target.current = { x: e.clientX, y: e.clientY };
+    }
+
+    let raf: number;
+    function tick() {
+      pos.current.x += (target.current.x - pos.current.x) * 0.12;
+      pos.current.y += (target.current.y - pos.current.y) * 0.12;
+      (el as HTMLDivElement).style.translate = `${pos.current.x - 20}px ${pos.current.y - 20}px`;
+      raf = requestAnimationFrame(tick);
+    }
+    raf = requestAnimationFrame(tick);
+
+    window.addEventListener("mousemove", onMouse);
+
+    // Hover effect on interactive elements
+    const interactive = document.querySelectorAll("a, button, .poi-tooltip");
+    const onHover = () => el.classList.add("scale-150");
+    const offHover = () => el.classList.remove("scale-150");
+    interactive.forEach((el) => {
+      el.addEventListener("mouseenter", onHover);
+      el.addEventListener("mouseleave", offHover);
+    });
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("mousemove", onMouse);
+      interactive.forEach((el) => {
+        el.removeEventListener("mouseenter", onHover);
+        el.removeEventListener("mouseleave", offHover);
+      });
+    };
+  }, []);
+
+  return (
+    <div
+      ref={ringRef}
+      className="cursor-ring"
+      style={{
+        position: "fixed", top: 0, left: 0, width: 40, height: 40,
+        borderRadius: "50%", border: "1.5px solid rgba(73,197,182,0.5)",
+        pointerEvents: "none", zIndex: 9999, transition: "transform 0.3s ease, border-color 0.3s ease",
+      }}
+    />
+  );
+}
+
+/* ─── Nav dots ─── */
+function NavDots({ index }: { index: number }) {
+  return (
+    <div
+      style={{
+        position: "fixed", right: "3.2rem", top: "50%", transform: "translateY(-50%)",
+        zIndex: 20, display: "flex", flexDirection: "column", gap: "1rem",
+      }}
+    >
+      {SECTIONS.map((name, i) => (
+        <button
+          key={name}
+          onClick={() => scrollToSection(i)}
+          aria-label={`Go to ${name}`}
+          style={{
+            width: i === index ? 10 : 6,
+            height: i === index ? 10 : 6,
+            borderRadius: "50%",
+            border: "none",
+            background: i === index ? "#49c5b6" : "rgba(255,255,255,0.25)",
+            cursor: "pointer",
+            transition: "all 0.3s ease",
+            boxShadow: i === index ? "0 0 8px rgba(73,197,182,0.6)" : "none",
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ─── App ─── */
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<SceneManager | null>(null);
   const contentRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const prevSectionRef = useRef(-1);
   const [progress, setProgress] = useState(0);
@@ -47,6 +178,7 @@ function App() {
     let st2: ScrollTrigger;
 
     const scene = new SceneManager();
+    sceneRef.current = scene;
 
     (async () => {
       await scene.init(el);
@@ -69,8 +201,6 @@ function App() {
       if (destroyed) return;
 
       document.body.style.height = `${window.innerHeight * SCROLL_HEIGHT_MULT}px`;
-
-      // Apply initial background
       el.style.background = getBgGradient(0);
 
       st1 = ScrollTrigger.create({
@@ -80,10 +210,7 @@ function App() {
         onUpdate: (self: any) => {
           const p = 1 - self.progress;
           window.__scrollTarget = p;
-          if (!destroyed) {
-            setProgress(p);
-            el.style.background = getBgGradient(p);
-          }
+          if (!destroyed) { setProgress(p); el.style.background = getBgGradient(p); }
         },
       });
 
@@ -96,6 +223,12 @@ function App() {
         ScrollTrigger.refresh();
         el.style.background = getBgGradient(0);
       });
+
+      // Mouse → parallax
+      const onMouse = (e: MouseEvent) => {
+        scene.setMouse((e.clientX / window.innerWidth) * 2 - 1, (e.clientY / window.innerHeight) * 2 - 1);
+      };
+      window.addEventListener("mousemove", onMouse);
 
       let lastP = -1;
       let lastZ = -1;
@@ -124,6 +257,23 @@ function App() {
         onEnter: () => document.querySelector(".scroll-indicator")?.classList.add("hidden"),
         onLeaveBack: () => document.querySelector(".scroll-indicator")?.classList.remove("hidden"),
       });
+
+      // Keyboard navigation
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const cur = Math.min(Math.floor(progress * SECTIONS.length), SECTIONS.length - 1);
+          const dir = e.key === "ArrowDown" ? -1 : 1; // inverted: down = prev section
+          const next = Math.max(0, Math.min(SECTIONS.length - 1, cur + dir));
+          if (next !== cur) scrollToSection(next);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+
+      return () => {
+        window.removeEventListener("mousemove", onMouse);
+        window.removeEventListener("keydown", onKey);
+      };
     })();
 
     return () => {
@@ -157,8 +307,8 @@ function App() {
     ];
     gsap.fromTo(
       els.filter(Boolean),
-      { y: 30, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.7, stagger: 0.15, ease: "power3.out" }
+      { y: 25, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.7, stagger: 0.13, ease: "power3.out" }
     );
   }, [contentIndex]);
 
@@ -182,6 +332,9 @@ function App() {
       {/* Pixi canvas */}
       <div id="canvas-container" ref={containerRef} />
 
+      {/* Cursor ring */}
+      <CursorRing />
+
       {/* UI Layer */}
       <div style={{ position: "fixed", top: 0, left: 0, width: "100%", height: "100%", zIndex: 10, pointerEvents: "none" }}>
         <div style={{ pointerEvents: "auto", height: "100%" }}>
@@ -195,11 +348,7 @@ function App() {
                   key={name}
                   href="#"
                   style={{ color: i === sectionIndex ? "#49c5b6" : "#f0f0f0", opacity: i === sectionIndex ? 1 : 0.7, textDecoration: "none", fontSize: "0.8rem", letterSpacing: "0.1em", textTransform: "uppercase", transition: "opacity 0.3s ease, color 0.3s ease" }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
-                    window.scrollTo({ top: (1 - i / (SECTIONS.length - 1)) * maxScroll, behavior: "smooth" });
-                  }}
+                  onClick={(e) => { e.preventDefault(); scrollToSection(i); }}
                 >
                   {name}
                 </a>
@@ -219,30 +368,32 @@ function App() {
         </div>
       </div>
 
-      {/* Progress bar */}
+      {/* Progress bar + Nav dots */}
       <div className="route-progress">
         <div className="route-progress__bar" style={{ height: `${Math.round(progress * 100)}%` }} />
         <div className="route-progress__label">{String(Math.round(progress * 100)).padStart(2, "0")}%</div>
       </div>
+      <NavDots index={sectionIndex} />
 
       {/* Spacer sections */}
       <div id="scroll-content">
         {[...SECTIONS].reverse().map((name) => {
           const idx = SECTIONS.length - 1 - SECTIONS.indexOf(name);
+          const isVisible = idx === contentIndex;
           return (
             <section key={name} className="scroll-section">
-              <div ref={(el) => setContentRef(name, el)} className={`section-content ${idx === contentIndex ? "visible" : ""}`}>
+              <div ref={(el) => setContentRef(name, el)} className={`section-content ${isVisible ? "visible" : ""}`}>
                 {name === "board" && (
-                  <><p className="eyebrow">Apex signal</p><h2>Break the ceiling</h2><p>The plane reaches the upper layer as the interface completes its inverted climb.</p></>
+                  <><p className="eyebrow">Apex signal</p><h2><ScrambleHeading text="Break the ceiling" active={isVisible} /></h2><p>The plane reaches the upper layer as the interface completes its inverted climb.</p></>
                 )}
                 {name === "discover" && (
-                  <><p className="eyebrow">Altitude 02</p><h2>Drift through signal clouds</h2><p>Checkpoints hover in the route as the plane cuts upward through the soft air lanes.</p></>
+                  <><p className="eyebrow">Altitude 02</p><h2><ScrambleHeading text="Drift through signal clouds" active={isVisible} /></h2><p>Checkpoints hover in the route as the plane cuts upward through the soft air lanes.</p></>
                 )}
                 {name === "explore" && (
-                  <><p className="eyebrow">Altitude 01</p><h2>Climb against the page</h2><p>The website scroll direction is flipped: moving upward advances the story.</p></>
+                  <><p className="eyebrow">Altitude 01</p><h2><ScrambleHeading text="Climb against the page" active={isVisible} /></h2><p>The website scroll direction is flipped: moving upward advances the story.</p></>
                 )}
                 {name === "intro" && (
-                  <><p className="eyebrow">Runway start</p><h1>Pull the sky upward</h1><p>A plane launches from below the viewport. Scroll upward to make the whole site climb.</p></>
+                  <><p className="eyebrow">Runway start</p><h1><ScrambleHeading text="Pull the sky upward" active={isVisible} /></h1><p>A plane launches from below the viewport. Scroll upward to make the whole site climb.</p></>
                 )}
               </div>
             </section>

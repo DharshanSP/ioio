@@ -1,4 +1,5 @@
 import * as PIXI from "pixi.js";
+import { BlurFilter } from "pixi.js";
 import type { PathPoint } from "../types";
 
 const CONFIG = {
@@ -9,6 +10,8 @@ const CONFIG = {
   cloudCount: 18,
   airCurrentCount: 8,
   speedLineCount: 30,
+  trailParticleCount: 25,
+  fogBankCount: 14,
 };
 
 const C = {
@@ -42,29 +45,82 @@ interface AirCurrent {
   phase: number;
 }
 
+interface TrailParticle {
+  g: PIXI.Graphics;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: number;
+}
+
+interface FogBank {
+  container: PIXI.Container;
+  g: PIXI.Graphics;
+  baseX: number;
+  baseY: number;
+  phase: number;
+  driftSpeed: number;
+  altitudeRange: { start: number; end: number };
+}
+
+interface ShootingStar {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  timer: number;
+  g: PIXI.Graphics;
+}
+
 export class SceneManager {
   private app!: PIXI.Application;
   private world!: PIXI.Container;
   private starLayer!: PIXI.Container;
+  private fogLayer!: PIXI.Container;
   private skyLayer!: PIXI.Container;
   private routeLayer!: PIXI.Container;
   private cloudLayer!: PIXI.Container;
   private speedLineLayer!: PIXI.Container;
+  private particleLayer!: PIXI.Container;
   private poiLayer!: PIXI.Container;
   private plane!: PIXI.Container;
+  private planeLayer!: PIXI.Container;
   private contrail!: PIXI.Graphics;
+  private transitionFogLayer!: PIXI.Container;
+  private sceneLayers: PIXI.Container[] = [];
   private pathPoints: PathPoint[] = [];
   private pois: PIXI.Container[] = [];
   private stars: Star[] = [];
   private clouds: CloudData[] = [];
   private airCurrents: AirCurrent[] = [];
   private speedLines: PIXI.Graphics[] = [];
+  private trailParticles: TrailParticle[] = [];
+  private fogBanks: FogBank[] = [];
+  private shootingStar: ShootingStar;
   private screenW = window.innerWidth;
   private screenH = window.innerHeight;
   private cameraProgress = 0;
   private currentZoom = 1;
   private animating = false;
   private destroyed = false;
+  private mouseNX = 0;
+  private mouseNY = 0;
+  private lastPlanePos = { x: 0, y: 0 };
+
+  constructor() {
+    this.shootingStar = {
+      active: false, x: 0, y: 0, vx: 0, vy: 0,
+      life: 0, maxLife: 1, timer: 3 + Math.random() * 5,
+      g: new PIXI.Graphics(),
+    };
+  }
 
   async init(container: HTMLElement) {
     this.app = new PIXI.Application({
@@ -80,13 +136,18 @@ export class SceneManager {
 
     this.world = new PIXI.Container();
     this.starLayer = new PIXI.Container();
+    this.fogLayer = new PIXI.Container();
     this.skyLayer = new PIXI.Container();
     this.routeLayer = new PIXI.Container();
     this.cloudLayer = new PIXI.Container();
     this.speedLineLayer = new PIXI.Container();
+    this.particleLayer = new PIXI.Container();
     this.poiLayer = new PIXI.Container();
+    this.planeLayer = new PIXI.Container();
+    this.transitionFogLayer = new PIXI.Container();
 
-    this.world.addChild(this.starLayer, this.skyLayer, this.routeLayer, this.cloudLayer, this.speedLineLayer, this.poiLayer);
+    this.world.addChild(this.starLayer, this.fogLayer, this.skyLayer, this.routeLayer, this.cloudLayer, this.speedLineLayer, this.particleLayer, this.poiLayer, this.planeLayer, this.transitionFogLayer);
+    this.sceneLayers = [this.starLayer, this.fogLayer, this.skyLayer, this.routeLayer, this.cloudLayer, this.speedLineLayer, this.particleLayer, this.poiLayer];
     this.app.stage.addChild(this.world);
 
     this.generateFlightPath();
@@ -95,12 +156,21 @@ export class SceneManager {
     this.drawFlightPath();
     this.drawAirCurrents();
     this.drawClouds();
+    this.drawFogBanks();
+    this.drawTransitionFog();
     this.createSpeedLines();
     this.generatePOIs();
     this.createPlane();
+    this.createTrailParticles();
+    this.particleLayer.addChild(this.shootingStar.g);
     this.updateCamera(0, 1);
 
     window.addEventListener("resize", this.onResize);
+  }
+
+  setMouse(nx: number, ny: number) {
+    this.mouseNX = nx;
+    this.mouseNY = ny;
   }
 
   private seededRandom(seed: number) {
@@ -110,9 +180,8 @@ export class SceneManager {
 
   private generateFlightPath() {
     this.pathPoints = [];
-    for (let i = 0; i <= CONFIG.pointCount; i++) {
+    for (let i = 0; i <= CONFIG.pointCount; i++)
       this.pathPoints.push(this.getPointOnPath(i / CONFIG.pointCount));
-    }
   }
 
   private getPointOnPath(t: number): PathPoint {
@@ -205,16 +274,14 @@ export class SceneManager {
   private createSpeedLines() {
     for (let i = 0; i < CONFIG.speedLineCount; i++) {
       const g = new PIXI.Graphics();
-      const x = (this.seededRandom(i * 47 + 31) - 0.5) * 2;
-      const y = (this.seededRandom(i * 53 + 37) - 0.5) * 2;
-      g.position.set(x, y);
+      g.position.set((this.seededRandom(i * 47 + 31) - 0.5) * 2, (this.seededRandom(i * 53 + 37) - 0.5) * 2);
       g.alpha = 0;
       this.speedLineLayer.addChild(g);
       this.speedLines.push(g);
     }
   }
 
-  /* ─── Clouds with float ─── */
+  /* ─── Clouds ─── */
   private createCloud(scale: number, seed: number) {
     const cloud = new PIXI.Container();
     const g = new PIXI.Graphics();
@@ -237,13 +304,79 @@ export class SceneManager {
       const t = this.seededRandom(i + 50);
       const pt = this.getPointOnPath(t);
       const baseY = pt.y + (this.seededRandom(i + 81) - 0.5) * 360;
-      cloud.position.set(
-        pt.x + (this.seededRandom(i + 62) - 0.5) * 920,
-        baseY
-      );
+      cloud.position.set(pt.x + (this.seededRandom(i + 62) - 0.5) * 920, baseY);
       cloud.alpha = 0.24 + this.seededRandom(i + 12) * 0.36;
       this.cloudLayer.addChild(cloud);
       this.clouds.push({ container: cloud, baseY, phase: this.seededRandom(i * 59 + 41) * Math.PI * 2 });
+    }
+  }
+
+  /* ─── Fog banks ─── */
+  private drawFogBanks() {
+    for (let i = 0; i < CONFIG.fogBankCount; i++) {
+      const t = this.seededRandom(i * 97 + 71);
+      const pt = this.getPointOnPath(t);
+      const w = 160 + this.seededRandom(i * 101 + 73) * 440;
+      const h = 30 + this.seededRandom(i * 103 + 79) * 90;
+      const g = new PIXI.Graphics();
+      g.beginFill(C.white, 1);
+      g.drawEllipse(0, 0, w / 2, h / 2);
+      g.endFill();
+      const blur = new BlurFilter(14 + this.seededRandom(i * 127 + 101) * 24);
+      g.filters = [blur];
+      const container = new PIXI.Container();
+      container.addChild(g);
+      const offX = (this.seededRandom(i * 107 + 83) - 0.5) * 700;
+      const offY = (this.seededRandom(i * 109 + 89) - 0.5) * 600;
+      container.position.set(pt.x + offX, pt.y + offY);
+      container.alpha = 0.02 + this.seededRandom(i * 113 + 97) * 0.06;
+      const baseAlpha = container.alpha;
+      // Some fog banks are teal-tinted for variety
+      if (i % 4 === 0) { g.tint = C.teal; container.alpha = baseAlpha * 0.5; }
+      if (i % 5 === 0) { g.tint = C.gold; container.alpha = baseAlpha * 0.3; }
+      // Define altitude visibility range (in progress 0-1)
+      const aStart = this.seededRandom(i * 139 + 109) * 0.75;
+      const aEnd = aStart + 0.15 + this.seededRandom(i * 149 + 113) * 0.3;
+      this.fogLayer.addChild(container);
+      this.fogBanks.push({
+        container, g,
+        baseX: container.position.x,
+        baseY: container.position.y,
+        phase: this.seededRandom(i * 131 + 103) * Math.PI * 2,
+        driftSpeed: 0.12 + this.seededRandom(i * 137 + 107) * 0.28,
+        altitudeRange: { start: aStart, end: aEnd },
+      });
+    }
+  }
+
+  /* ─── Transition fog (dense mist at section boundaries) ─── */
+  private drawTransitionFog() {
+    const boundaries = [0.25, 0.5, 0.75];
+    for (let bi = 0; bi < boundaries.length; bi++) {
+      const ctr = boundaries[bi];
+      // Each transition zone gets 2 overlapping fog banks for density
+      for (let j = 0; j < 2; j++) {
+        const g = new PIXI.Graphics();
+        const w = 1400 + Math.random() * 800;
+        const h = 500 + Math.random() * 400;
+        g.beginFill(C.white, 1);
+        g.drawEllipse(0, 0, w / 2, h / 2);
+        g.endFill();
+        // Very heavy blur for dense mist
+        const blur = new BlurFilter(28 + Math.random() * 20);
+        g.filters = [blur];
+        if (j === 1) g.tint = C.teal;
+        const container = new PIXI.Container();
+        container.addChild(g);
+        // Position at the section boundary altitude
+        const pt = this.getPointOnPath(ctr);
+        const spread = 300 + Math.random() * 500;
+        container.position.set(pt.x + (Math.random() - 0.5) * spread, pt.y + (Math.random() - 0.5) * 200);
+        container.alpha = 0;
+        container.scale.set(1 + Math.random() * 0.5);
+        (container as any)._boundaryIdx = bi;
+        this.transitionFogLayer.addChild(container);
+      }
     }
   }
 
@@ -280,7 +413,7 @@ export class SceneManager {
     body.beginFill(C.teal, 0.96).drawPolygon([-12, -3, -72, 20, -17, 15]).drawPolygon([12, -3, 72, 20, 17, 15]).endFill();
     body.beginFill(C.gold, 0.96).drawPolygon([-8, 15, -34, 38, -4, 26]).drawPolygon([8, 15, 34, 38, 4, 26]).endFill();
     this.plane.addChild(this.contrail, body);
-    this.poiLayer.addChild(this.plane);
+    this.planeLayer.addChild(this.plane);
   }
 
   private updatePlane(progress: number) {
@@ -293,6 +426,20 @@ export class SceneManager {
     this.contrail.lineStyle(3, C.white, 0.28).moveTo(-10, 32).lineTo(-26, 110).moveTo(10, 32).lineTo(26, 110);
     this.contrail.lineStyle(1, C.teal, 0.2).moveTo(0, 28).lineTo(0, 150);
     this.contrail.lineStyle(1, C.white, 0.08).moveTo(-5, 26).lineTo(-14, 90).moveTo(5, 26).lineTo(14, 90);
+    this.lastPlanePos = { x: pt.x, y: pt.y };
+  }
+
+  /* ─── Trail particles ─── */
+  private createTrailParticles() {
+    const colors = [C.white, C.teal, C.gold];
+    for (let i = 0; i < CONFIG.trailParticleCount; i++) {
+      const g = new PIXI.Graphics();
+      const size = 0.8 + this.seededRandom(i * 73 + 59) * 1.2;
+      g.beginFill(colors[i % 3], 1).drawCircle(0, 0, size).endFill();
+      g.alpha = 0;
+      this.particleLayer.addChild(g);
+      this.trailParticles.push({ g, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1 + this.seededRandom(i * 79 + 61) * 0.5, size, color: colors[i % 3] });
+    }
   }
 
   /* ─── Camera ─── */
@@ -305,10 +452,13 @@ export class SceneManager {
     const finalZoom = baseZoom * zoom;
     const vb = this.screenH * (0.18 - this.cameraProgress * 0.12);
     this.updatePlane(this.cameraProgress);
+    // Mouse parallax offset (subtle)
+    const px = this.mouseNX * 20 * zoom;
+    const py = this.mouseNY * 12 * zoom;
     this.world.scale.set(finalZoom);
     this.world.position.set(
-      this.screenW / 2 - pt.x * finalZoom,
-      this.screenH / 2 + vb - pt.y * finalZoom
+      this.screenW / 2 - pt.x * finalZoom + px,
+      this.screenH / 2 + vb - pt.y * finalZoom + py
     );
   }
 
@@ -338,6 +488,24 @@ export class SceneManager {
       for (const c of this.clouds)
         c.container.position.y = c.baseY + Math.sin(time * 0.3 + c.phase) * 18;
 
+      // Fog banks drift
+      for (const fb of this.fogBanks) {
+        const driftX = Math.sin(time * fb.driftSpeed + fb.phase) * 30;
+        const driftY = Math.sin(time * fb.driftSpeed * 0.5 + fb.phase * 1.3) * 8;
+        fb.container.position.x = fb.baseX + driftX;
+        fb.container.position.y = fb.baseY + driftY;
+        // Fade in/out based on altitude visibility range
+        const inRange = progress >= fb.altitudeRange.start && progress <= fb.altitudeRange.end;
+        const distToEdge = inRange
+          ? Math.min(progress - fb.altitudeRange.start, fb.altitudeRange.end - progress) / 0.04
+          : 0;
+        const fade = Math.min(1, distToEdge);
+        fb.container.alpha = fb.container.alpha * 0.95 + (fade * 0.08) * 0.05;
+        // Very gentle scale pulse for mist feel
+        const sp = 1 + Math.sin(time * fb.driftSpeed * 0.7 + fb.phase) * 0.04;
+        fb.container.scale.set(sp);
+      }
+
       // POIs pulse
       for (const poi of this.pois) {
         const ud = (poi as any).userData;
@@ -360,7 +528,7 @@ export class SceneManager {
         }
       }
 
-      // Speed lines based on velocity
+      // Speed lines
       const absVel = Math.abs(velocity);
       const speedAlpha = Math.min(1, absVel * 0.008);
       for (let i = 0; i < this.speedLines.length; i++) {
@@ -372,12 +540,95 @@ export class SceneManager {
           g.lineStyle(1 + this.seededRandom(i * 67 + 47) * 0.8, C.white, speedAlpha * (1 - age));
           const yOff = (this.seededRandom(i * 71 + 53) - 0.5) * this.screenH / this.currentZoom / 1.5;
           const xOff = (i / this.speedLines.length) * 600 - 300 + age * 200;
-          g.moveTo(xOff, yOff);
-          g.lineTo(xOff - len * (1 - age), yOff);
+          g.moveTo(xOff, yOff).lineTo(xOff - len * (1 - age), yOff);
           g.alpha = speedAlpha * (1 - age);
         } else {
-          g.clear();
-          g.alpha = 0;
+          g.clear(); g.alpha = 0;
+        }
+      }
+
+      // Trail particles
+      const pp = this.lastPlanePos;
+      for (const p of this.trailParticles) {
+        if (p.life <= 0) {
+          // Respawn near plane
+          const angle = this.plane.rotation + Math.PI / 2;
+          const behind = 40 + Math.random() * 80;
+          p.x = pp.x - Math.sin(angle) * behind + (Math.random() - 0.5) * 30;
+          p.y = pp.y + Math.cos(angle) * behind + (Math.random() - 0.5) * 30;
+          p.vx = (Math.random() - 0.5) * 0.5;
+          p.vy = (Math.random() - 0.5) * 0.5 - 0.2;
+          p.life = p.maxLife;
+        }
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.016;
+        const alpha = Math.max(0, p.life / p.maxLife);
+        p.g.position.set(p.x, p.y);
+        p.g.alpha = alpha * 0.6;
+        p.g.scale.set(0.5 + alpha * 0.5);
+      }
+
+      // Shooting star
+      const ss = this.shootingStar;
+      ss.timer -= 0.016;
+      if (!ss.active && ss.timer <= 0) {
+        ss.active = true;
+        ss.life = 0;
+        ss.maxLife = 0.6 + Math.random() * 0.6;
+        const startX = (Math.random() - 0.2) * this.screenW / (this.currentZoom || 0.7);
+        const startY = (Math.random() * 0.3) * this.screenH / (this.currentZoom || 0.7);
+        ss.x = startX;
+        ss.y = startY;
+        const angle = Math.PI / 4 + Math.random() * 0.3;
+        const speed = 6 + Math.random() * 4;
+        ss.vx = Math.cos(angle) * speed;
+        ss.vy = Math.sin(angle) * speed;
+      }
+      if (ss.active) {
+        ss.life += 0.016;
+        ss.x += ss.vx;
+        ss.y += ss.vy;
+        const p = ss.life / ss.maxLife;
+        if (p >= 1) { ss.active = false; ss.timer = 2 + Math.random() * 6; ss.g.clear(); }
+        else {
+          const tailLen = 40 + (1 - p) * 60;
+          ss.g.clear();
+          ss.g.lineStyle(2, C.white, (1 - p) * 0.8);
+          ss.g.moveTo(ss.x, ss.y);
+          ss.g.lineTo(ss.x - ss.vx * tailLen, ss.y - ss.vy * tailLen);
+          ss.g.lineStyle(1, C.gold, (1 - p) * 0.4);
+          ss.g.moveTo(ss.x - ss.vx * 3, ss.y - ss.vy * 3);
+          ss.g.lineTo(ss.x - ss.vx * tailLen * 1.3, ss.y - ss.vy * tailLen * 1.3);
+        }
+      }
+
+      // Transition fog at section boundaries
+      const boundaries = [0.25, 0.5, 0.75];
+      const halfW = 0.07;
+      let transitionFactor = 0;
+      let activeBoundary = -1;
+      for (let bi = 0; bi < boundaries.length; bi++) {
+        const dist = Math.abs(progress - boundaries[bi]);
+        if (dist < halfW) {
+          const f = 1 - dist / halfW;
+          if (f > transitionFactor) { transitionFactor = f; activeBoundary = bi; }
+        }
+      }
+      const tf = transitionFactor; // 0–1
+      // Fade scene layers (everything except plane + transition fog)
+      for (const layer of this.sceneLayers)
+        layer.alpha = 1 - tf;
+      // Show transition fog
+      const fogChildren = this.transitionFogLayer.children;
+      for (let i = 0; i < fogChildren.length; i++) {
+        const child = fogChildren[i];
+        const bi = (child as any)._boundaryIdx ?? -1;
+        if (bi === activeBoundary) {
+          child.alpha = child.alpha * 0.9 + (tf * 0.6) * 0.1;
+          child.scale.set(1 + tf * 0.3 + Math.sin(time * 0.5 + bi) * 0.05);
+        } else {
+          child.alpha *= 0.92;
         }
       }
 

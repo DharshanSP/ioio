@@ -176,9 +176,21 @@ body {
   text-transform: uppercase;
 }
 
+.cursor-ring.scale-150 {
+  transform: scale(1.5);
+  border-color: rgba(73, 197, 182, 0.9) !important;
+  background: rgba(73, 197, 182, 0.06);
+}
+
 @media (max-width: 768px) {
   .route-progress {
     right: 1rem;
     height: 32vh;
+  }
+}
+
+@media (max-width: 640px) {
+  .cursor-ring {
+    display: none !important;
   }
 }
