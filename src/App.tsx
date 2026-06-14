@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { SceneManager } from "./scene/SceneManager";
@@ -8,8 +8,32 @@ gsap.registerPlugin(ScrollTrigger);
 const SECTIONS = ["intro", "explore", "discover", "board"] as const;
 const SCROLL_HEIGHT_MULT = 4;
 
+function lerpColor(a: number[], b: number[], t: number): string {
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const b2 = Math.round(a[2] + (b[2] - a[2]) * t);
+  return `rgb(${r},${g},${b2})`;
+}
+
+const BG_STOPS = [
+  [0.10, 0.06, 0.12],  // intro  - deep night
+  [0.12, 0.30, 0.60],  // explore - blue
+  [0.35, 0.72, 0.84],  // discover - sky
+  [0.90, 0.78, 0.50],  // board - gold
+];
+
+function getBgGradient(progress: number) {
+  const raw = progress * (BG_STOPS.length - 1);
+  const i = Math.min(Math.floor(raw), BG_STOPS.length - 2);
+  const t = raw - i;
+  const top = lerpColor(BG_STOPS[i], BG_STOPS[Math.min(i + 1, BG_STOPS.length - 1)], t);
+  return `radial-gradient(circle at 50% 14%, rgba(236,208,111,${0.08 + progress * 0.2}), transparent 18rem), linear-gradient(180deg, ${top} 0%, #1c6fa8 42%, #07121f 100%)`;
+}
+
 function App() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const contentRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const prevSectionRef = useRef(-1);
   const [progress, setProgress] = useState(0);
   const [preloaded, setPreloaded] = useState(false);
   const [preloaderText, setPreloaderText] = useState("0%");
@@ -19,7 +43,6 @@ function App() {
     if (!el) return;
 
     let destroyed = false;
-    let tickerFn: gsap.TickerCallback | null = null;
     let st1: ScrollTrigger;
     let st2: ScrollTrigger;
 
@@ -28,43 +51,28 @@ function App() {
     (async () => {
       await scene.init(el);
 
-      // Preloader fake progress
-      const preloaderTargets = [
+      // Preloader
+      const pts = [
         { target: 35, delay: 40 },
         { target: 70, delay: 120 },
         { target: 92, delay: 220 },
       ];
-      let preloadProgress = 0;
-      let preloadTarget = 0;
-      preloaderTargets.forEach(({ target, delay }) =>
-        setTimeout(() => { preloadTarget = target; }, delay)
-      );
-      const preloadInterval = setInterval(() => {
-        if (preloadProgress < preloadTarget) {
-          preloadProgress += (preloadTarget - preloadProgress) * 0.05;
-          if (Math.abs(preloadProgress - preloadTarget) < 0.5) preloadProgress = preloadTarget;
-          setPreloaderText(`${Math.round(preloadProgress)}%`);
-        }
-        if (preloadProgress >= 100) {
-          clearInterval(preloadInterval);
-          setPreloaded(true);
-        }
+      let pp = 0;
+      let pt = 0;
+      pts.forEach(({ target, delay }) => setTimeout(() => { pt = target; }, delay));
+      const pi = setInterval(() => {
+        if (pp < pt) { pp += (pt - pp) * 0.05; if (Math.abs(pp - pt) < 0.5) pp = pt; setPreloaderText(`${Math.round(pp)}%`); }
+        if (pp >= 100) { clearInterval(pi); setPreloaded(true); }
       }, 16);
-      // Force complete after scene is ready
-      setTimeout(() => {
-        preloadProgress = 100;
-        preloadTarget = 100;
-        setPreloaderText("100%");
-        clearInterval(preloadInterval);
-        setPreloaded(true);
-      }, 800);
+      setTimeout(() => { pp = 100; pt = 100; setPreloaderText("100%"); clearInterval(pi); setPreloaded(true); }, 800);
 
       if (destroyed) return;
 
-      // Set scroll height
       document.body.style.height = `${window.innerHeight * SCROLL_HEIGHT_MULT}px`;
 
-      // Scroll tracking (inverted)
+      // Apply initial background
+      el.style.background = getBgGradient(0);
+
       st1 = ScrollTrigger.create({
         trigger: "body",
         start: "top top",
@@ -72,11 +80,13 @@ function App() {
         onUpdate: (self: any) => {
           const p = 1 - self.progress;
           window.__scrollTarget = p;
-          if (!destroyed) setProgress(p);
+          if (!destroyed) {
+            setProgress(p);
+            el.style.background = getBgGradient(p);
+          }
         },
       });
 
-      // Jump to bottom (inverted start)
       requestAnimationFrame(() => {
         if (destroyed) return;
         const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
@@ -84,12 +94,12 @@ function App() {
         window.__scrollTarget = 0;
         scene.updateCamera(0, 1);
         ScrollTrigger.refresh();
+        el.style.background = getBgGradient(0);
       });
 
-      // Smooth camera via Pixi ticker (no gsap.ticker)
-      let lastProgress = -1;
-      let lastZoom = -1;
-      scene.startAnimationLoop(() => {
+      let lastP = -1;
+      let lastZ = -1;
+      scene.startAnimationLoop((_time, velocity, _progress) => {
         if (destroyed) return;
         const st = window.__scrollTarget || 0;
         const sp = window.__scrollProgress || 0;
@@ -101,25 +111,23 @@ function App() {
         const vz = 1 + Math.abs(window.__scrollVelocity) * 0.0012;
         const cz = Math.min(Math.max(vz, 0.96), 1.08);
 
-        if (Math.abs(window.__scrollProgress - lastProgress) > 0.0005 || Math.abs(cz - lastZoom) > 0.002) {
+        if (Math.abs(window.__scrollProgress - lastP) > 0.0005 || Math.abs(cz - lastZ) > 0.002) {
           scene.updateCamera(window.__scrollProgress, cz);
-          lastProgress = window.__scrollProgress;
-          lastZoom = cz;
+          lastP = window.__scrollProgress;
+          lastZ = cz;
         }
       });
 
-      // Scroll indicator hide
       st2 = ScrollTrigger.create({
         trigger: "body",
         start: "bottom-=100 bottom",
-        onEnter: () => { document.querySelector(".scroll-indicator")?.classList.add("hidden"); },
-        onLeaveBack: () => { document.querySelector(".scroll-indicator")?.classList.remove("hidden"); },
+        onEnter: () => document.querySelector(".scroll-indicator")?.classList.add("hidden"),
+        onLeaveBack: () => document.querySelector(".scroll-indicator")?.classList.remove("hidden"),
       });
     })();
 
     return () => {
       destroyed = true;
-      if (tickerFn) gsap.ticker.remove(tickerFn);
       st1?.kill();
       st2?.kill();
       ScrollTrigger.refresh();
@@ -129,6 +137,30 @@ function App() {
 
   const sectionIndex = Math.min(Math.floor(progress * SECTIONS.length), SECTIONS.length - 1);
   const contentIndex = Math.max(0, SECTIONS.length - 1 - Math.floor(progress * (SECTIONS.length - 1)));
+
+  const setContentRef = useCallback((name: string, el: HTMLDivElement | null) => {
+    if (el) contentRefs.current.set(name, el);
+    else contentRefs.current.delete(name);
+  }, []);
+
+  // GSAP text entrance when section changes
+  useEffect(() => {
+    if (contentIndex === prevSectionRef.current) return;
+    prevSectionRef.current = contentIndex;
+    const name = [...SECTIONS].reverse()[contentIndex];
+    const el = contentRefs.current.get(name);
+    if (!el) return;
+    const els: (Element | null)[] = [
+      el.querySelector(".eyebrow"),
+      el.querySelector("h1, h2"),
+      el.querySelector("p:not(.eyebrow)"),
+    ];
+    gsap.fromTo(
+      els.filter(Boolean),
+      { y: 30, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.7, stagger: 0.15, ease: "power3.out" }
+    );
+  }, [contentIndex]);
 
   return (
     <>
@@ -193,13 +225,13 @@ function App() {
         <div className="route-progress__label">{String(Math.round(progress * 100)).padStart(2, "0")}%</div>
       </div>
 
-      {/* Spacer sections (invisible, for scroll height) */}
+      {/* Spacer sections */}
       <div id="scroll-content">
         {[...SECTIONS].reverse().map((name) => {
           const idx = SECTIONS.length - 1 - SECTIONS.indexOf(name);
           return (
             <section key={name} className="scroll-section">
-              <div className={`section-content ${idx === contentIndex ? "visible" : ""}`}>
+              <div ref={(el) => setContentRef(name, el)} className={`section-content ${idx === contentIndex ? "visible" : ""}`}>
                 {name === "board" && (
                   <><p className="eyebrow">Apex signal</p><h2>Break the ceiling</h2><p>The plane reaches the upper layer as the interface completes its inverted climb.</p></>
                 )}
