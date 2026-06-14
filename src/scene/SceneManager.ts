@@ -15,6 +15,8 @@ const CONFIG = {
   sunRayCount: 10,
   birdCount: 16,
   pulseCount: 4,
+  burstParticleCount: 40,
+  constellationPairs: 55,
 };
 
 const C = {
@@ -91,6 +93,18 @@ interface RadarPulse {
   timer: number;
 }
 
+interface BurstParticle {
+  g: PIXI.Graphics;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: number;
+}
+
 interface ShootingStar {
   active: boolean;
   x: number;
@@ -129,6 +143,9 @@ export class SceneManager {
   private fogBanks: FogBank[] = [];
   private birds: BirdData[] = [];
   private radarPulses: RadarPulse[] = [];
+  private burstLayer!: PIXI.Container;
+  private burstParticles: BurstParticle[] = [];
+  private constellationLines!: PIXI.Graphics;
   private shootingStar: ShootingStar;
   private screenW = window.innerWidth;
   private screenH = window.innerHeight;
@@ -139,6 +156,12 @@ export class SceneManager {
   private mouseNX = 0;
   private mouseNY = 0;
   private lastPlanePos = { x: 0, y: 0 };
+  private glitchActive = false;
+  private glitchTimer = 4 + Math.random() * 3;
+  private glitchDuration = 0;
+  private glitchIntensity = 1;
+  private glitchOffset = { x: 0, y: 0 };
+  private glitchOverlay!: PIXI.Graphics;
 
   constructor() {
     this.shootingStar = {
@@ -191,6 +214,18 @@ export class SceneManager {
     this.createTrailParticles();
     this.particleLayer.addChild(this.shootingStar.g);
     this.updateCamera(0, 1);
+
+    // Screen-space burst layer (on top of world)
+    this.burstLayer = new PIXI.Container();
+    this.app.stage.addChild(this.burstLayer);
+    this.glitchOverlay = new PIXI.Graphics();
+    this.app.stage.addChild(this.glitchOverlay);
+    this.initBurstParticles();
+    this.drawConstellations();
+
+    const canvas = this.app.view as HTMLCanvasElement;
+    canvas.style.cursor = "none";
+    canvas.addEventListener("click", this.onCanvasClick);
 
     window.addEventListener("resize", this.onResize);
   }
@@ -457,6 +492,66 @@ export class SceneManager {
     }
   }
 
+  /* ─── Click burst particles ─── */
+  private initBurstParticles() {
+    const colors = [C.white, C.teal, C.gold, C.coral];
+    for (let i = 0; i < CONFIG.burstParticleCount; i++) {
+      const g = new PIXI.Graphics();
+      const size = 1 + (i % 3) * 0.8;
+      g.beginFill(colors[i % colors.length], 1);
+      g.drawCircle(0, 0, size);
+      g.endFill();
+      g.alpha = 0;
+      this.burstLayer.addChild(g);
+      this.burstParticles.push({ g, x: 0, y: 0, vx: 0, vy: 0, life: 0, maxLife: 1, size, color: colors[i % colors.length] });
+    }
+  }
+
+  private emitBurst(x: number, y: number) {
+    const count = 18 + Math.floor(Math.random() * 12);
+    for (let i = 0; i < Math.min(count, this.burstParticles.length); i++) {
+      const p = this.burstParticles[i];
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 4;
+      p.x = x + (Math.random() - 0.5) * 6;
+      p.y = y + (Math.random() - 0.5) * 6;
+      p.vx = Math.cos(angle) * speed;
+      p.vy = Math.sin(angle) * speed;
+      p.life = 1;
+      p.maxLife = 0.6 + Math.random() * 0.8;
+      p.g.position.set(p.x, p.y);
+      p.g.alpha = 1;
+      p.g.scale.set(1);
+    }
+  }
+
+  private onCanvasClick = (e: MouseEvent) => {
+    if (this.destroyed) return;
+    const rect = (this.app.view as HTMLCanvasElement).getBoundingClientRect();
+    this.emitBurst(e.clientX - rect.left, e.clientY - rect.top);
+  };
+
+  /* ─── Constellation lines ─── */
+  private drawConstellations() {
+    this.constellationLines = new PIXI.Graphics();
+    this.starLayer.addChild(this.constellationLines);
+    // Find nearby star pairs
+    const pairs: { a: Star; b: number }[] = [];
+    for (let i = 0; i < this.stars.length && pairs.length < CONFIG.constellationPairs; i++) {
+      for (let j = i + 1; j < this.stars.length && pairs.length < CONFIG.constellationPairs; j++) {
+        const dx = this.stars[i].x - this.stars[j].x;
+        const dy = this.stars[i].y - this.stars[j].y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < 160) {
+          pairs.push({ a: this.stars[i], b: j });
+        }
+      }
+    }
+    this._constellationPairs = pairs;
+  }
+
+  private _constellationPairs: { a: Star; b: number }[] = [];
+
   /* ─── POIs ─── */
   private generatePOIs() {
     const data = [
@@ -499,9 +594,16 @@ export class SceneManager {
     const tangent = this.getTangentOnPath(progress);
     this.plane.position.set(pt.x, pt.y);
     this.plane.rotation = Math.atan2(tangent.y, tangent.x) + Math.PI / 2;
+    const vel = Math.abs(window.__scrollVelocity || 0);
+    const velFactor = Math.min(1, vel * 0.004);
+    // Map velocity to color: slow=teal, fast=gold
+    const r = Math.round(73 + (236 - 73) * velFactor);
+    const g = Math.round(197 + (208 - 197) * velFactor);
+    const b = Math.round(182 + (111 - 182) * velFactor);
+    const velColor = (r << 16) | (g << 8) | b;
     this.contrail.clear();
     this.contrail.lineStyle(3, C.white, 0.28).moveTo(-10, 32).lineTo(-26, 110).moveTo(10, 32).lineTo(26, 110);
-    this.contrail.lineStyle(1, C.teal, 0.2).moveTo(0, 28).lineTo(0, 150);
+    this.contrail.lineStyle(1.5, velColor, 0.25).moveTo(0, 28).lineTo(0, 150);
     this.contrail.lineStyle(1, C.white, 0.08).moveTo(-5, 26).lineTo(-14, 90).moveTo(5, 26).lineTo(14, 90);
     this.lastPlanePos = { x: pt.x, y: pt.y };
   }
@@ -534,8 +636,8 @@ export class SceneManager {
     const py = this.mouseNY * 12 * zoom;
     this.world.scale.set(finalZoom);
     this.world.position.set(
-      this.screenW / 2 - pt.x * finalZoom + px,
-      this.screenH / 2 + vb - pt.y * finalZoom + py
+      this.screenW / 2 - pt.x * finalZoom + px + this.glitchOffset.x,
+      this.screenH / 2 + vb - pt.y * finalZoom + py + this.glitchOffset.y
     );
   }
 
@@ -731,12 +833,89 @@ export class SceneManager {
         }
       }
 
+      // Glitch effect
+      if (!this.glitchActive) {
+        this.glitchTimer -= 0.016;
+        if (this.glitchTimer <= 0) {
+          this.glitchActive = true;
+          this.glitchDuration = 0.08 + Math.random() * 0.15;
+          this.glitchIntensity = 0.5 + Math.random() * 0.8;
+          this.glitchTimer = 4 + Math.random() * 5;
+        }
+      } else {
+        this.glitchDuration -= 0.016;
+        if (this.glitchDuration <= 0) {
+          this.glitchActive = false;
+          this.glitchOverlay.clear();
+          this.glitchOffset.x = 0;
+          this.glitchOffset.y = 0;
+        } else {
+          const gi = this.glitchIntensity;
+          // Random horizontal tear bars
+          this.glitchOverlay.clear();
+          const barCount = 2 + Math.floor(Math.random() * 5);
+          for (let i = 0; i < barCount; i++) {
+            const y = Math.random() * this.screenH;
+            const h = 1 + Math.random() * 5;
+            const alpha = (0.08 + Math.random() * 0.2) * gi;
+            const colors = [C.white, C.teal, C.gold];
+            const color = colors[Math.floor(Math.random() * colors.length)];
+            this.glitchOverlay.beginFill(color, alpha);
+            this.glitchOverlay.drawRect(0, y, this.screenW, h);
+            this.glitchOverlay.endFill();
+          }
+          // World displacement jitter
+          this.glitchOffset.x = (Math.random() - 0.5) * 10 * gi;
+          this.glitchOffset.y = (Math.random() - 0.5) * 4 * gi;
+          // Brief full-screen flash (subtle)
+          if (Math.random() < 0.3) {
+            this.glitchOverlay.beginFill(C.white, 0.03 * gi);
+            this.glitchOverlay.drawRect(0, 0, this.screenW, this.screenH);
+            this.glitchOverlay.endFill();
+          }
+        }
+      }
+
+      // Burst particles
+      for (const p of this.burstParticles) {
+        if (p.life <= 0) continue;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.04;
+        p.vx *= 0.97;
+        p.vy *= 0.97;
+        p.life -= 0.016;
+        const alpha = Math.max(0, p.life / p.maxLife);
+        p.g.position.set(p.x, p.y);
+        p.g.alpha = alpha;
+        p.g.scale.set(0.3 + alpha * 0.7);
+      }
+
+      // Constellation lines
+      this.constellationLines.clear();
+      const conAlpha = 0.08 + Math.sin(time * 0.3) * 0.06;
+      for (const pair of this._constellationPairs) {
+        const s1 = pair.a;
+        const s2 = this.stars[pair.b];
+        if (!s2) continue;
+        this.constellationLines.lineStyle(0.5, C.teal, conAlpha * s1.g.alpha * s2.g.alpha);
+        this.constellationLines.moveTo(s1.x, s1.y);
+        this.constellationLines.lineTo(s2.x, s2.y);
+      }
+
       onTick?.(time, velocity, progress);
     });
   }
 
   getPOIs() { return this.pois; }
   getApp() { return this.app; }
+
+  triggerGlitch(intensity = 1) {
+    if (this.destroyed) return;
+    this.glitchActive = true;
+    this.glitchDuration = 0.1 + Math.random() * 0.12 * intensity;
+    this.glitchIntensity = Math.min(intensity, 2);
+  }
 
   destroy() {
     this.destroyed = true;

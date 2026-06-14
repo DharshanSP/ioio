@@ -299,6 +299,8 @@ function App() {
     prevSectionRef.current = contentIndex;
     const name = [...SECTIONS].reverse()[contentIndex];
     const el = contentRefs.current.get(name);
+    // Trigger scene glitch on section change
+    sceneRef.current?.triggerGlitch(0.7);
     if (!el) return;
     const els: (Element | null)[] = [
       el.querySelector(".eyebrow"),
