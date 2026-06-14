@@ -72,21 +72,6 @@ const ScrollController = (() => {
   }
 
   function setupSectionAnimations() {
-    const sections = document.querySelectorAll('.scroll-section');
-
-    sections.forEach((section, index) => {
-      const content = section.querySelector('.section-content');
-      ScrollTrigger.create({
-        trigger: section,
-        start: 'top center',
-        end: 'bottom center',
-        onEnter: () => content.classList.add('visible'),
-        onLeave: () => content.classList.remove('visible'),
-        onEnterBack: () => content.classList.add('visible'),
-        onLeaveBack: () => content.classList.remove('visible'),
-      });
-    });
-
     const firstContent = document.querySelector('.scroll-section .section-content');
     const lastContent = document.querySelector('.scroll-section:last-child .section-content');
     if (firstContent) firstContent.classList.remove('visible');
@@ -94,15 +79,27 @@ const ScrollController = (() => {
   }
 
   function updateSectionVisibility(progress) {
-    const sections = ['intro', 'explore', 'discover', 'board'];
+    const sectionNames = ['intro', 'explore', 'discover', 'board'];
     const sectionIndex = Math.min(
-      Math.floor(progress * sections.length),
-      sections.length - 1
+      Math.floor(progress * sectionNames.length),
+      sectionNames.length - 1
     );
 
     document.querySelectorAll('.main-nav a').forEach((link, i) => {
       link.style.color = i === sectionIndex ? 'var(--color-teal)' : '';
       link.style.opacity = i === sectionIndex ? '1' : '0.7';
+    });
+
+    const sections = document.querySelectorAll('.scroll-section');
+    const contentIndex = Math.max(
+      0,
+      sections.length - 1 - Math.floor(progress * (sections.length - 1))
+    );
+    sections.forEach((section, i) => {
+      const content = section.querySelector('.section-content');
+      if (content) {
+        content.classList.toggle('visible', i === contentIndex);
+      }
     });
   }
 
