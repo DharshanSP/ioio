@@ -7,7 +7,7 @@ const CONFIG = {
   pointCount: 120,
 };
 
-const colors = {
+const C = {
   night: 0x08121f,
   blue: 0x1e7fbf,
   sky: 0x59c8d8,
@@ -16,6 +16,8 @@ const colors = {
   gold: 0xecd06f,
   white: 0xffffff,
 };
+
+let instanceCounter = 0;
 
 export class SceneManager {
   private app!: PIXI.Application;
@@ -33,14 +35,16 @@ export class SceneManager {
   private cameraProgress = 0;
   private currentZoom = 1;
   private animating = false;
+  private destroyed = false;
+  private id = ++instanceCounter;
 
   async init(container: HTMLElement) {
     this.app = new PIXI.Application({
       width: this.screenW,
       height: this.screenH,
-      backgroundColor: colors.night,
+      backgroundColor: C.night,
       antialias: false,
-      resolution: 1,
+      resolution: window.devicePixelRatio || 1,
       autoDensity: true,
     });
     this.app.ticker.maxFPS = 36;
@@ -75,15 +79,16 @@ export class SceneManager {
   private generateFlightPath() {
     this.pathPoints = [];
     for (let i = 0; i <= CONFIG.pointCount; i++) {
-      const t = i / CONFIG.pointCount;
-      this.pathPoints.push(this.getPointOnPath(t));
+      this.pathPoints.push(this.getPointOnPath(i / CONFIG.pointCount));
     }
   }
 
   private getPointOnPath(t: number): PathPoint {
-    const y = 980 - t * CONFIG.pathHeight;
-    const x = Math.sin(t * Math.PI * 3.15) * 210 + Math.sin(t * Math.PI * 8) * 34;
-    return { x, y, t };
+    return {
+      y: 980 - t * CONFIG.pathHeight,
+      x: Math.sin(t * Math.PI * 3.15) * 210 + Math.sin(t * Math.PI * 8) * 34,
+      t,
+    };
   }
 
   private getTangentOnPath(t: number) {
@@ -96,52 +101,35 @@ export class SceneManager {
   }
 
   private drawSkySignals() {
-    const graphics = new PIXI.Graphics();
-
+    const g = new PIXI.Graphics();
     for (let i = 0; i < 12; i++) {
       const t = this.seededRandom(i + 11);
-      const point = this.getPointOnPath(t);
-      const x = point.x + (this.seededRandom(i + 23) - 0.5) * CONFIG.pathWidth;
-      const y = point.y + (this.seededRandom(i + 37) - 0.5) * 220;
-
-      graphics.lineStyle(1, colors.white, 0.09);
-      graphics.moveTo(x - 30, y);
-      graphics.lineTo(x + 30, y);
-
+      const pt = this.getPointOnPath(t);
+      const x = pt.x + (this.seededRandom(i + 23) - 0.5) * CONFIG.pathWidth;
+      const y = pt.y + (this.seededRandom(i + 37) - 0.5) * 220;
+      g.lineStyle(1, C.white, 0.09).moveTo(x - 30, y).lineTo(x + 30, y);
       if (i % 3 === 0) {
-        graphics.lineStyle(1, colors.teal, 0.12);
-        graphics.drawCircle(x, y, 38 + this.seededRandom(i + 7) * 62);
+        g.lineStyle(1, C.teal, 0.12).drawCircle(x, y, 38 + this.seededRandom(i + 7) * 62);
       }
     }
-    this.skyLayer.addChild(graphics);
+    this.skyLayer.addChild(g);
   }
 
-  private drawPolyline(
-    graphics: PIXI.Graphics,
-    points: PathPoint[],
-    width: number,
-    color: number,
-    alpha: number
-  ) {
-    graphics.lineStyle(width, color, alpha, 0.5);
-    graphics.moveTo(points[0].x, points[0].y);
-    for (let i = 1; i < points.length; i++) {
-      graphics.lineTo(points[i].x, points[i].y);
-    }
+  private drawPolyline(g: PIXI.Graphics, pts: PathPoint[], w: number, c: number, a: number) {
+    g.lineStyle(w, c, a, 0.5).moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
   }
 
   private drawFlightPath() {
     const glow = new PIXI.Graphics();
     const route = new PIXI.Graphics();
     const dash = new PIXI.Graphics();
-
-    this.drawPolyline(glow, this.pathPoints, 34, colors.teal, 0.11);
-    this.drawPolyline(route, this.pathPoints, 5, colors.gold, 0.75);
-
-    dash.lineStyle(2, colors.white, 0.34);
+    this.drawPolyline(glow, this.pathPoints, 34, C.teal, 0.11);
+    this.drawPolyline(route, this.pathPoints, 5, C.gold, 0.75);
+    dash.lineStyle(2, C.white, 0.34);
     for (let i = 0; i < this.pathPoints.length - 8; i += 14) {
-      dash.moveTo(this.pathPoints[i].x, this.pathPoints[i].y);
-      dash.lineTo(this.pathPoints[i + 6].x, this.pathPoints[i + 6].y);
+      dash.moveTo(this.pathPoints[i].x, this.pathPoints[i].y)
+          .lineTo(this.pathPoints[i + 6].x, this.pathPoints[i + 6].y);
     }
     this.routeLayer.addChild(glow, route, dash);
   }
@@ -149,8 +137,7 @@ export class SceneManager {
   private createCloud(scale: number, seed: number) {
     const cloud = new PIXI.Container();
     const g = new PIXI.Graphics();
-    const tint = seed % 2 === 0 ? colors.white : colors.sky;
-
+    const tint = seed % 2 === 0 ? C.white : C.sky;
     g.beginFill(tint, 1);
     g.drawEllipse(-46, 7, 56, 22);
     g.drawEllipse(0, 0, 72, 30);
@@ -158,7 +145,6 @@ export class SceneManager {
     g.drawEllipse(-10, -18, 42, 26);
     g.drawEllipse(34, -13, 34, 22);
     g.endFill();
-
     cloud.addChild(g);
     cloud.scale.set(scale);
     return cloud;
@@ -168,10 +154,10 @@ export class SceneManager {
     for (let i = 0; i < 18; i++) {
       const cloud = this.createCloud(0.55 + this.seededRandom(i + 3) * 1.1, i);
       const t = this.seededRandom(i + 50);
-      const path = this.getPointOnPath(t);
+      const pt = this.getPointOnPath(t);
       cloud.position.set(
-        path.x + (this.seededRandom(i + 62) - 0.5) * 920,
-        path.y + (this.seededRandom(i + 81) - 0.5) * 360
+        pt.x + (this.seededRandom(i + 62) - 0.5) * 920,
+        pt.y + (this.seededRandom(i + 81) - 0.5) * 360
       );
       cloud.alpha = 0.24 + this.seededRandom(i + 12) * 0.36;
       this.cloudLayer.addChild(cloud);
@@ -179,35 +165,22 @@ export class SceneManager {
   }
 
   private generatePOIs() {
-    const poiData: POIData[] = [
+    const data: POIData[] = [
       { t: 0.18, title: "Cloud Gate", description: "First upward checkpoint" },
       { t: 0.43, title: "Signal Drift", description: "Mid-air orientation point" },
       { t: 0.68, title: "Thin Air", description: "High-altitude turn" },
       { t: 0.9, title: "Apex Beacon", description: "Final sky marker" },
     ];
-
-    poiData.forEach((item, i) => {
-      const point = this.getPointOnPath(item.t);
+    data.forEach((item, i) => {
+      const pt = this.getPointOnPath(item.t);
       const poi = new PIXI.Container();
-      const marker = new PIXI.Graphics();
-
-      poi.position.set(point.x + 70 * (i % 2 === 0 ? 1 : -1), point.y);
-      marker.lineStyle(2, colors.teal, 0.86);
-      marker.drawCircle(0, 0, 14);
-      marker.beginFill(i === poiData.length - 1 ? colors.gold : colors.teal, 1);
-      marker.drawCircle(0, 0, 4);
-      marker.endFill();
-      marker.lineStyle(1, colors.white, 0.24);
-      marker.moveTo(0, 0);
-      marker.lineTo((i % 2 === 0 ? -1 : 1) * 70, 0);
-
-      poi.addChild(marker);
-      (poi as any).userData = {
-        pulsePhase: i * Math.PI * 0.55,
-        title: item.title,
-        description: item.description,
-      };
-
+      const m = new PIXI.Graphics();
+      poi.position.set(pt.x + 70 * (i % 2 === 0 ? 1 : -1), pt.y);
+      m.lineStyle(2, C.teal, 0.86).drawCircle(0, 0, 14);
+      m.beginFill(i === data.length - 1 ? C.gold : C.teal, 1).drawCircle(0, 0, 4).endFill();
+      m.lineStyle(1, C.white, 0.24).moveTo(0, 0).lineTo((i % 2 === 0 ? -1 : 1) * 70, 0);
+      poi.addChild(m);
+      (poi as any).userData = { pulsePhase: i * Math.PI * 0.55, title: item.title, description: item.description };
       this.poiLayer.addChild(poi);
       this.pois.push(poi);
     });
@@ -216,102 +189,66 @@ export class SceneManager {
   private createPlane() {
     this.plane = new PIXI.Container();
     this.contrail = new PIXI.Graphics();
-
     const body = new PIXI.Graphics();
-    body.beginFill(colors.white, 1);
-    body.drawPolygon([0, -42, 13, 5, 0, 22, -13, 5]);
-    body.endFill();
-
-    body.beginFill(colors.coral, 1);
-    body.drawPolygon([0, -42, 8, -16, 0, -8, -8, -16]);
-    body.endFill();
-
-    body.beginFill(colors.teal, 0.96);
-    body.drawPolygon([-12, -3, -72, 20, -17, 15]);
-    body.drawPolygon([12, -3, 72, 20, 17, 15]);
-    body.endFill();
-
-    body.beginFill(colors.gold, 0.96);
-    body.drawPolygon([-8, 15, -34, 38, -4, 26]);
-    body.drawPolygon([8, 15, 34, 38, 4, 26]);
-    body.endFill();
-
+    body.beginFill(C.white, 1).drawPolygon([0, -42, 13, 5, 0, 22, -13, 5]).endFill();
+    body.beginFill(C.coral, 1).drawPolygon([0, -42, 8, -16, 0, -8, -8, -16]).endFill();
+    body.beginFill(C.teal, 0.96).drawPolygon([-12, -3, -72, 20, -17, 15]).drawPolygon([12, -3, 72, 20, 17, 15]).endFill();
+    body.beginFill(C.gold, 0.96).drawPolygon([-8, 15, -34, 38, -4, 26]).drawPolygon([8, 15, 34, 38, 4, 26]).endFill();
     this.plane.addChild(this.contrail, body);
     this.poiLayer.addChild(this.plane);
   }
 
   private updatePlane(progress: number) {
-    const point = this.getPointOnPath(progress);
+    if (this.destroyed) return;
+    const pt = this.getPointOnPath(progress);
     const tangent = this.getTangentOnPath(progress);
-    const angle = Math.atan2(tangent.y, tangent.x) + Math.PI / 2;
-
-    this.plane.position.set(point.x, point.y);
-    this.plane.rotation = angle;
-
+    this.plane.position.set(pt.x, pt.y);
+    this.plane.rotation = Math.atan2(tangent.y, tangent.x) + Math.PI / 2;
     this.contrail.clear();
-    this.contrail.lineStyle(3, colors.white, 0.28);
-    this.contrail.moveTo(-10, 32);
-    this.contrail.lineTo(-26, 110);
-    this.contrail.moveTo(10, 32);
-    this.contrail.lineTo(26, 110);
-    this.contrail.lineStyle(1, colors.teal, 0.24);
-    this.contrail.moveTo(0, 28);
-    this.contrail.lineTo(0, 150);
+    this.contrail.lineStyle(3, C.white, 0.28).moveTo(-10, 32).lineTo(-26, 110).moveTo(10, 32).lineTo(26, 110);
+    this.contrail.lineStyle(1, C.teal, 0.24).moveTo(0, 28).lineTo(0, 150);
   }
 
   updateCamera(progress: number, zoom = 1) {
+    if (this.destroyed) return;
     this.cameraProgress = Math.max(0, Math.min(1, progress));
     this.currentZoom = zoom;
-
-    const point = this.getPointOnPath(this.cameraProgress);
+    const pt = this.getPointOnPath(this.cameraProgress);
     const baseZoom = Math.min(this.screenW, this.screenH) < 700 ? 0.58 : 0.72;
     const finalZoom = baseZoom * zoom;
-    const verticalBias = this.screenH * (0.18 - this.cameraProgress * 0.12);
-
+    const vb = this.screenH * (0.18 - this.cameraProgress * 0.12);
     this.updatePlane(this.cameraProgress);
     this.world.scale.set(finalZoom);
-    this.world.position.set(
-      this.screenW / 2 - point.x * finalZoom,
-      this.screenH / 2 + verticalBias - point.y * finalZoom
-    );
+    this.world.position.set(this.screenW / 2 - pt.x * finalZoom, this.screenH / 2 + vb - pt.y * finalZoom);
   }
 
   private onResize = () => {
+    if (this.destroyed) return;
     this.screenW = window.innerWidth;
     this.screenH = window.innerHeight;
     this.app.renderer.resize(this.screenW, this.screenH);
     this.updateCamera(this.cameraProgress, this.currentZoom);
   };
 
-  startAnimationLoop() {
+  startAnimationLoop(onTick?: (time: number) => void) {
     if (this.animating) return;
     this.animating = true;
     this.app.ticker.add(() => {
+      if (this.destroyed) return;
       const time = this.app.ticker.lastTime * 0.001;
       this.pois.forEach((poi) => {
         const ud = (poi as any).userData;
-        const pulse = 1 + Math.sin(time * 2.5 + ud.pulsePhase) * 0.16;
-        poi.scale.set(pulse);
+        poi.scale.set(1 + Math.sin(time * 2.5 + ud.pulsePhase) * 0.16);
       });
       this.contrail.alpha = 0.42 + Math.sin(time * 7) * 0.16;
+      onTick?.(time);
     });
   }
 
-  getPOIs() {
-    return this.pois;
-  }
-
-  getApp() {
-    return this.app;
-  }
-
   destroy() {
+    this.destroyed = true;
     window.removeEventListener("resize", this.onResize);
-    this.app.destroy(true);
+    this.app.destroy(true, { children: true, texture: true });
     this.animating = false;
-  }
-
-  getPathPoints() {
-    return this.pathPoints;
   }
 }
